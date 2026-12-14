@@ -9,6 +9,7 @@
     mask-position: 100% 100%;
     -webkit-mask-position: 100% 100%;
   }
+
   to {
     mask-position: 0 0;
     -webkit-mask-position: 0 0;
@@ -17,21 +18,17 @@
 
 .hero-grid-glow {
   opacity: 0.32;
-  mask-image: linear-gradient(
-    135deg,
-    transparent 42%,
-    #000 49%,
-    #000 51%,
-    transparent 58%
-  );
+  mask-image: linear-gradient(135deg,
+      transparent 42%,
+      #000 49%,
+      #000 51%,
+      transparent 58%);
   mask-size: 250% 250%;
-  -webkit-mask-image: linear-gradient(
-    135deg,
-    transparent 42%,
-    #000 49%,
-    #000 51%,
-    transparent 58%
-  );
+  -webkit-mask-image: linear-gradient(135deg,
+      transparent 42%,
+      #000 49%,
+      #000 51%,
+      transparent 58%);
   -webkit-mask-size: 250% 250%;
   animation: hero-grid-travel 14s linear infinite;
 }
@@ -124,6 +121,7 @@
 }
 
 :root {
+
   color-scheme: light;
   --color-bg: #f4ebdd;
   --color-surface: #fff9ef;
@@ -303,6 +301,7 @@
 }
 
 @layer base {
+
   *,
   *::before,
   *::after {

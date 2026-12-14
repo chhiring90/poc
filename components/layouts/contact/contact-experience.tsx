@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowUpRight, icons } from "lucide-react";
+import { useState, useTransition } from "react";
+import { ArrowLeft, ArrowUpRight, icons } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -18,6 +18,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { renderAsteriskText } from "@/lib/helper/render-asterisk-text.helper";
+import { submitBooking, submitEnquiry } from "@/app/(frontend)/contact/actions";
+import {
+  BookingConfirmed,
+  SelectedSlotCard,
+  SlotPicker,
+  useBookingSlots,
+  type ConfirmedBooking,
+} from "@/components/layouts/contact/slot-picker";
 import type {
   ContactPageData,
   ContactQuestionStep,
@@ -31,14 +39,31 @@ const contactFormSchema = z.object({
   name: z.string().trim().min(1, "Please enter your name."),
   company: z.string(),
   email: z.string().trim().email("Enter a valid email address."),
-  message: z.string(),
+  message: z.string().max(2000, "Please keep this under 2000 characters."),
+  /** Honeypot: hidden from people, bots tend to fill it in. */
+  website: z.string(),
 });
+
+/**
+ * The form is a list of stages: the CMS questions, "book a call?", the
+ * calendar (only when they said yes), then their details.
+ */
+type Stage =
+  | { kind: "question"; step: ContactQuestionStep }
+  | { kind: "call" }
+  | { kind: "time" }
+  | { kind: "details" };
 
 type ContactFormValues = z.infer<typeof contactFormSchema>;
 
 export function ContactExperience({ content }: ContactExperienceProps) {
-  const [stepIndex, setStepIndex] = useState(0);
+  const [stageIndex, setStageIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [wantsCall, setWantsCall] = useState<boolean | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, startSubmit] = useTransition();
+  const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null);
   const contactForm = useForm<ContactFormValues>({
     resolver: zodResolver(contactFormSchema),
     defaultValues: {
@@ -46,13 +71,44 @@ export function ContactExperience({ content }: ContactExperienceProps) {
       company: "",
       email: "",
       message: "",
+      website: "",
     },
   });
   const [submitted, setSubmitted] = useState(false);
   const shouldReduceMotion = useReducedMotion();
-  const totalSteps = content.steps.length + 1;
-  const currentQuestion = content.steps[stepIndex];
-  const isContactStep = stepIndex === content.steps.length;
+
+  const stages: Stage[] = [
+    ...content.steps.map((step) => ({ kind: "question" as const, step })),
+    { kind: "call" },
+    ...(wantsCall ? [{ kind: "time" as const }] : []),
+    { kind: "details" },
+  ];
+  const totalSteps = stages.length;
+  const stage = stages[Math.min(stageIndex, stages.length - 1)];
+  const callStageIndex = content.steps.length;
+
+  // Free times load once the visitor reaches the "book a call?" step.
+  const slots = useBookingSlots(stageIndex >= callStageIndex);
+  const { timeZone, slotMinutes } = slots;
+
+  const callStep: ContactQuestionStep = {
+    key: "discovery-call",
+    label: content.call.label,
+    question: content.call.question,
+    description: content.call.description,
+    selectionMode: "single",
+    required: true,
+    options: [
+      { label: content.call.yesLabel, value: "yes" },
+      { label: content.call.noLabel, value: "no" },
+    ],
+  };
+
+  const goNext = () => setStageIndex((current) => current + 1);
+  const goBack = () => {
+    setSubmitError(null);
+    setStageIndex((current) => Math.max(0, current - 1));
+  };
 
   function toggleAnswer(question: ContactQuestionStep, value: string) {
     setAnswers((current) => {
@@ -73,8 +129,70 @@ export function ContactExperience({ content }: ContactExperienceProps) {
     return !question.required || (answers[question.key]?.length ?? 0) > 0;
   }
 
-  function finishForm() {
-    setSubmitted(true);
+  function chooseCall(value: string) {
+    const next = value === "yes" ? true : value === "no" ? false : null;
+    setWantsCall((current) => (current === next ? null : next));
+    setSubmitError(null);
+  }
+
+  /** No free times: carry on as a plain brief instead. */
+  function continueWithoutCall() {
+    setWantsCall(false);
+    setSelectedSlot(null);
+    // The calendar stage disappears, so the details form takes its index.
+    setStageIndex(callStageIndex + 1);
+  }
+
+  function submitForm(values: ContactFormValues) {
+    setSubmitError(null);
+    startSubmit(async () => {
+      try {
+        if (wantsCall) {
+          if (!selectedSlot) {
+            setStageIndex(callStageIndex + 1);
+            return;
+          }
+          const result = await submitBooking({
+            name: values.name,
+            email: values.email,
+            company: values.company,
+            notes: values.message,
+            website: values.website,
+            startsAt: selectedSlot,
+            timeZone,
+            answers,
+          });
+          if (result.ok) {
+            setConfirmed({
+              startsAt: result.booking.startsAt,
+              meetingUrl: result.booking.meetingUrl,
+              email: result.booking.email,
+            });
+            return;
+          }
+          setSubmitError(result.error);
+          if (result.slotTaken) {
+            setSelectedSlot(null);
+            setStageIndex(callStageIndex + 1);
+            void slots.reload();
+          }
+          return;
+        }
+
+        const result = await submitEnquiry({ ...values, answers });
+        if (result.ok) {
+          setSubmitted(true);
+          return;
+        }
+        setSubmitError(result.error);
+      } catch {
+        setSubmitError("We couldn't reach the server. Please try again.");
+      }
+    });
+  }
+
+  if (confirmed) {
+    return <BookingConfirmed booking={confirmed} slotMinutes={slotMinutes} timeZone={timeZone} />;
   }
 
   if (submitted) {
@@ -183,12 +301,16 @@ export function ContactExperience({ content }: ContactExperienceProps) {
           <div className="border-b border-border px-8 pb-8 pt-9 md:px-12 md:pb-10 md:pt-12">
             <div className="mb-7 flex items-center justify-between gap-6">
               <p className="font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground">
-                {isContactStep
-                  ? content.form.stepLabel
-                  : currentQuestion?.label}
+                {stage.kind === "question"
+                  ? stage.step.label
+                  : stage.kind === "call"
+                    ? content.call.label
+                    : stage.kind === "time"
+                      ? content.call.timeLabel
+                      : content.form.stepLabel}
               </p>
               <p className="font-mono text-xs text-muted-foreground">
-                {String(stepIndex + 1).padStart(2, "0")}{" "}
+                {String(stageIndex + 1).padStart(2, "0")}{" "}
                 <span className="text-border">/</span>{" "}
                 {String(totalSteps).padStart(2, "0")}
               </p>
@@ -198,13 +320,13 @@ export function ContactExperience({ content }: ContactExperienceProps) {
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={totalSteps}
-              aria-valuenow={stepIndex + 1}
+              aria-valuenow={stageIndex + 1}
               aria-label="Form progress"
             >
               <motion.div
                 className="h-full bg-primary"
                 initial={false}
-                animate={{ width: `${((stepIndex + 1) / totalSteps) * 100}%` }}
+                animate={{ width: `${((stageIndex + 1) / totalSteps) * 100}%` }}
                 transition={{ duration: shouldReduceMotion ? 0 : 0.35 }}
               />
             </div>
@@ -213,25 +335,35 @@ export function ContactExperience({ content }: ContactExperienceProps) {
           <div className="p-8 md:p-12">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={stepIndex}
+                key={stageIndex}
                 initial={
                   shouldReduceMotion
                     ? false
-                    : { opacity: 0, x: stepIndex > 0 ? 18 : -18 }
+                    : { opacity: 0, x: stageIndex > 0 ? 18 : -18 }
                 }
                 animate={{ opacity: 1, x: 0 }}
                 exit={
                   shouldReduceMotion
                     ? undefined
-                    : { opacity: 0, x: stepIndex > 0 ? -18 : 18 }
+                    : { opacity: 0, x: stageIndex > 0 ? -18 : 18 }
                 }
                 transition={{ duration: shouldReduceMotion ? 0 : 0.2 }}
               >
-                {isContactStep ? (
+                {stage.kind === "details" ? (
                   <Form {...contactForm}>
-                    <form
-                      onSubmit={contactForm.handleSubmit(() => finishForm())}
-                    >
+                    <form onSubmit={contactForm.handleSubmit(submitForm)} noValidate>
+                      {wantsCall && selectedSlot && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={goBack}
+                            className="mb-6 inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground hover:text-foreground"
+                          >
+                            <ArrowLeft size={14} aria-hidden="true" /> Change time
+                          </button>
+                          <SelectedSlotCard slot={selectedSlot} slotMinutes={slotMinutes} timeZone={timeZone} />
+                        </>
+                      )}
                       <h2 className="mb-2 font-display text-2xl font-bold tracking-tight md:text-3xl">
                         {content.form.question}
                       </h2>
@@ -311,56 +443,122 @@ export function ContactExperience({ content }: ContactExperienceProps) {
                             </FormItem>
                           )}
                         />
+                        {/* Honeypot: hidden from people, ignored by screen readers. */}
+                        <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                          <label>
+                            Website
+                            <input tabIndex={-1} autoComplete="off" {...contactForm.register("website")} />
+                          </label>
+                        </div>
                       </div>
+                      {submitError && (
+                        <p role="alert" className="mt-6 border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+                          {submitError}
+                        </p>
+                      )}
                       <StepNavigation
-                        canContinue
-                        nextLabel={content.form.submitLabel}
+                        canContinue={!isSubmitting}
+                        nextLabel={
+                          isSubmitting
+                            ? "Sending…"
+                            : wantsCall
+                              ? content.call.bookLabel
+                              : content.form.submitLabel
+                        }
                         backLabel={content.navigation.backLabel}
-                        onBack={() => setStepIndex((current) => current - 1)}
+                        onBack={goBack}
                       />
                     </form>
                   </Form>
-                ) : currentQuestion ? (
+                ) : stage.kind === "time" ? (
+                  <div>
+                    <SlotPicker
+                      slots={slots}
+                      selectedSlot={selectedSlot}
+                      onSelectSlot={(slot) => {
+                        setSelectedSlot(slot);
+                        setSubmitError(null);
+                        goNext();
+                      }}
+                      error={submitError}
+                      emptyState={
+                        <div className="text-center">
+                          <h2 className="mb-3 font-display text-2xl font-bold">No times available right now</h2>
+                          <p className="mb-8 text-muted-foreground">
+                            Send us your brief instead and we&apos;ll get back to you within one business day.
+                          </p>
+                          <Button type="button" onClick={continueWithoutCall}>
+                            Continue without a call →
+                          </Button>
+                        </div>
+                      }
+                    />
+                    <Button
+                      type="button"
+                      onClick={goBack}
+                      variant="outline"
+                      className="mt-10 h-13 w-full rounded-none border-border bg-transparent px-6 text-sm font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:bg-transparent hover:text-foreground"
+                    >
+                      {content.navigation.backLabel}
+                    </Button>
+                  </div>
+                ) : stage.kind === "call" ? (
                   <QuestionStep
-                    step={currentQuestion}
-                    selected={answers[currentQuestion.key] ?? []}
+                    step={callStep}
+                    selected={wantsCall === null ? [] : [wantsCall ? "yes" : "no"]}
                     nextLabel={content.navigation.nextLabel}
                     skipLabel={content.navigation.skipLabel}
                     backLabel={content.navigation.backLabel}
-                    isFirst={stepIndex === 0}
+                    isFirst={stageIndex === 0}
                     shouldReduceMotion={Boolean(shouldReduceMotion)}
-                    onSelect={(value) => toggleAnswer(currentQuestion, value)}
-                    onBack={() => setStepIndex((current) => current - 1)}
-                    onNext={() => setStepIndex((current) => current + 1)}
-                    onSkip={() => setStepIndex((current) => current + 1)}
-                    canContinue={canContinue(currentQuestion)}
+                    onSelect={chooseCall}
+                    onBack={goBack}
+                    onNext={goNext}
+                    onSkip={goNext}
+                    canContinue={wantsCall !== null}
                   />
-                ) : null}
+                ) : (
+                  <QuestionStep
+                    step={stage.step}
+                    selected={answers[stage.step.key] ?? []}
+                    nextLabel={content.navigation.nextLabel}
+                    skipLabel={content.navigation.skipLabel}
+                    backLabel={content.navigation.backLabel}
+                    isFirst={stageIndex === 0}
+                    shouldReduceMotion={Boolean(shouldReduceMotion)}
+                    onSelect={(value) => toggleAnswer(stage.step, value)}
+                    onBack={goBack}
+                    onNext={goNext}
+                    onSkip={goNext}
+                    canContinue={canContinue(stage.step)}
+                  />
+                )}
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {content.steps.length > 1 && (
-            <div className="flex gap-2 px-8 pb-8 md:px-12 md:pb-10">
-              {content.steps.map((step, index) => (
-                <button
-                  key={step.key}
-                  type="button"
-                  onClick={() => index < stepIndex && setStepIndex(index)}
-                  aria-label={`Go to ${step.label}`}
-                  aria-current={index === stepIndex ? "step" : undefined}
-                  className={`h-1 flex-1 transition-colors ${
-                    index <= stepIndex ? "bg-primary" : "bg-muted"
-                  } ${index < stepIndex ? "cursor-pointer" : "cursor-default"}`}
-                />
-              ))}
-              <span
-                className={`h-1 flex-1 ${
-                  isContactStep ? "bg-primary" : "bg-muted"
+          <div className="flex gap-2 px-8 pb-8 md:px-12 md:pb-10">
+            {stages.map((item, index) => (
+              <button
+                key={item.kind === "question" ? item.step.key : item.kind}
+                type="button"
+                onClick={() => index < stageIndex && setStageIndex(index)}
+                aria-label={`Go to ${
+                  item.kind === "question"
+                    ? item.step.label
+                    : item.kind === "call"
+                      ? content.call.label
+                      : item.kind === "time"
+                        ? content.call.timeLabel
+                        : content.form.stepLabel
                 }`}
+                aria-current={index === stageIndex ? "step" : undefined}
+                className={`h-1 flex-1 transition-colors ${
+                  index <= stageIndex ? "bg-primary" : "bg-muted"
+                } ${index < stageIndex ? "cursor-pointer" : "cursor-default"}`}
               />
-            </div>
-          )}
+            ))}
+          </div>
         </section>
       </div>
     </div>

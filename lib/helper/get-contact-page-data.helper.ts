@@ -45,6 +45,16 @@ export type ContactPageData = {
     backLabel: string;
     skipLabel: string;
   };
+  /** "Book a discovery call?" step between the questions and the details form. */
+  call: {
+    label: string;
+    question: string;
+    description: string;
+    yesLabel: string;
+    noLabel: string;
+    timeLabel: string;
+    bookLabel: string;
+  };
   success: {
     eyebrow: string;
     title: string;
@@ -165,6 +175,16 @@ const defaultContactPage: ContactPageData = {
     nextLabel: "Continue",
     backLabel: "Back",
     skipLabel: "Skip for now",
+  },
+  call: {
+    label: "Discovery call",
+    question: "Would you like to book a free discovery call?",
+    description:
+      "A free 30-minute video call to talk through your project. Pick a time now and we'll email you the meeting link and a calendar invite.",
+    yesLabel: "Yes, book a free call",
+    noLabel: "No, just send my brief",
+    timeLabel: "Pick a time",
+    bookLabel: "Confirm booking",
   },
   success: {
     eyebrow: "Project brief received",
@@ -298,6 +318,8 @@ export function getContactPageData(value: unknown): ContactPageData {
         defaultContactPage.navigation.skipLabel,
       ),
     },
+    // Not in the CMS yet: these defaults are used as-is.
+    call: defaultContactPage.call,
     success: {
       eyebrow: getString(success.eyebrow, defaultContactPage.success.eyebrow),
       title: getString(success.title, defaultContactPage.success.title),
