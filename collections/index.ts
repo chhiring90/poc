@@ -11,3 +11,5 @@ export { FAQs } from "./FAQs";
 export { FAQGroups } from "./FAQGroups";
 export { Packages } from "./Packages";
 export { ProcessSteps } from "./ProcessSteps";
+export { Bookings } from "./Bookings";
+export { Enquiries } from "./Enquiries";

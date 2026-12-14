@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { s3Storage } from "@payloadcms/storage-s3";
 import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { postgresAdapter } from "@payloadcms/db-postgres";
+import { nodemailerAdapter } from "@payloadcms/email-nodemailer";
 import { buildConfig } from "payload";
 import {
   Media,
@@ -17,6 +18,8 @@ import {
   FAQGroups,
   Packages,
   ProcessSteps,
+  Bookings,
+  Enquiries,
 } from "./collections";
 import {
   Home,
@@ -30,6 +33,7 @@ import {
   LegalPolicies,
   Footer,
   SiteSettings,
+  BookingSettings,
 } from "./globals";
 import {
   withCollectionRevalidation,
@@ -91,6 +95,27 @@ function databaseUrl(): string {
   return value;
 }
 
+/**
+ * Outgoing email through Zoho Mail SMTP (booking confirmations etc.).
+ * Without SMTP_* vars Payload only logs emails to the console, which is
+ * handy in development.
+ */
+function emailAdapter() {
+  const { SMTP_HOST, SMTP_USER, SMTP_PASS } = process.env;
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return undefined;
+  const port = Number(process.env.SMTP_PORT || 465);
+  return nodemailerAdapter({
+    defaultFromAddress: process.env.SMTP_FROM || SMTP_USER,
+    defaultFromName: process.env.SMTP_FROM_NAME || "POC Tech",
+    transportOptions: {
+      host: SMTP_HOST,
+      port,
+      secure: port === 465,
+      auth: { user: SMTP_USER, pass: SMTP_PASS },
+    },
+  });
+}
+
 const r2PublicUrl = requiredEnv("R2_PUBLIC_URL").replace(/\/+$/, "");
 
 export default buildConfig({
@@ -112,7 +137,10 @@ export default buildConfig({
     FAQGroups,
     Packages,
     ProcessSteps,
-  ].map(withCollectionRevalidation),
+  ]
+    .map(withCollectionRevalidation)
+    // Bookings and enquiries are private and never shown on cached pages.
+    .concat(Bookings, Enquiries),
   globals: [
     Header,
     Home,
@@ -125,7 +153,9 @@ export default buildConfig({
     LegalPolicies,
     Footer,
     SiteSettings,
-  ].map(withGlobalRevalidation),
+  ]
+    .map(withGlobalRevalidation)
+    .concat(BookingSettings),
 
   // Your Payload secret - should be a complex and secure string, unguessable
   secret: requiredEnv("PAYLOAD_SECRET"),
@@ -143,6 +173,7 @@ export default buildConfig({
   // This is optional - if you don't need to do these things,
   // you don't need it!
   sharp,
+  email: emailAdapter(),
   plugins: [
     s3Storage({
       collections: {
