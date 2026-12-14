@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <!-- "[P]" mark from the [POC] wordmark (components/ui/logo.tsx). Colours from globals.css. -->
-  <rect width="32" height="32" fill="#f4ebdd"/>
-  <path fill="#9f3f32" d="M2 5h7v3H5v16h4v3H2z"/>
-  <path fill="#9f3f32" d="M30 5h-7v3h4v16h-4v3h7z"/>
-  <path fill="#2c241c" fill-rule="evenodd" d="M11.5 7h5a4 4 0 0 1 0 8h-2v10h-3z M14.5 10v2h2a1 1 0 0 0 0-2z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -55 246 246" width="32" height="32" fill="none">
+  <!-- POC logo (storage.poctech.co.uk/Group.svg), centred on a square. Paper background from globals.css. -->
+  <rect x="-8" y="-55" width="246" height="246" fill="#f4ebdd"/>
+  <path d="M95 51C95 75.3005 75.3005 95 51 95C26.6995 95 7 75.3005 7 51C7 26.6995 26.6995 7 51 7C75.3005 7 95 26.6995 95 51Z" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" stroke="#9F3F32"/>
+  <path d="M7 51V129" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" stroke="#9F3F32"/>
+  <path d="M165 51C165 75.3005 145.301 95 121 95C96.6995 95 77 75.3005 77 51C77 26.6995 96.6995 7 121 7C145.301 7 165 26.6995 165 51Z" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" stroke="#9F3F32"/>
+  <path d="M222.1 19.9C215.948 13.7429 208.108 9.54876 199.572 7.8481C191.036 6.14744 182.187 7.01669 174.145 10.3459C166.103 13.6751 159.229 19.3147 154.392 26.5512C149.556 33.7877 146.975 42.2961 146.975 51C146.975 59.7039 149.556 68.2123 154.392 75.4488C159.229 82.6854 166.103 88.325 174.145 91.6542C182.187 94.9834 191.036 95.8526 199.572 94.1519C208.108 92.4513 215.948 88.2571 222.1 82.1" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" stroke="#9F3F32"/>
 </svg>
