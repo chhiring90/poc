@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import {
   Inter,
   Inter_Tight,
@@ -32,14 +31,23 @@ const inter = Inter({
 });
 
 /**
- * Zoho PageSense. Only loads in production builds with the variable set, so
- * local development visits aren't counted. The PageSense script patches
- * history.pushState itself, so client-side navigation is tracked too.
+ * Zoho PageSense "Smart Code", exactly as PageSense gives it (only the script
+ * URL comes from NEXT_PUBLIC_PAGESENSE_SRC). It must be a plain
+ * <script id="pagesenseCode"> in <head>: PageSense's "Verify" looks for that
+ * tag in the HTML, and the snippet briefly hides the page until A/B test
+ * changes are applied (10s max), which only works before first paint.
+ * Production only, so local development visits aren't counted. The PageSense
+ * script patches history.pushState itself, so client-side navigation is
+ * tracked too.
  */
 const pageSenseSrc =
   process.env.NODE_ENV === "production"
     ? process.env.NEXT_PUBLIC_PAGESENSE_SRC
     : undefined;
+
+const pageSenseSnippet = pageSenseSrc
+  ? `!function(){var e="1.0",t=document,a=window,n="zps-page-screen",r=t.head||t.getElementsByTagName("head")[0],i=t.getElementById("pagesenseCode");if(!t.getElementById(n)){var o=t.createElement("style");o.type="text/css",o.id=n;var s="body { background: transparent !important; opacity: 0 !important; visibility: hidden !important; } html { opacity: 0 !important; visibility: hidden !important; }";o.styleSheet?o.styleSheet.cssText=s:o.appendChild(t.createTextNode(s)),r.firstChild?r.insertBefore(o,r.firstChild):r.appendChild(o),a._ps_conf={};var c={addScript:function(e){try{var n=t.createElement("script");if(n.type="text/javascript",n.async=!0,e.src?n.src=e.src:e.text&&(void 0!==n.text?n.text=e.text:n.appendChild(t.createTextNode(e.text))),i&&i.getAttribute){var o=i.getAttribute("nonce");o&&n.setAttribute("nonce",o)}n.onload=n.onreadystatechange=function(){this.readyState&&"loaded"!==this.readyState&&"complete"!==this.readyState||(n.onload=n.onreadystatechange=null,a._ps_conf&&a._ps_conf.pauseRenderForManualActivation?clearTimeout(d):c.revealPage())},n.onerror=function(){c.revealPage()},r.appendChild(n)}catch(e){throw c.revealPage(),e}},revealPage:function(){var e=t.getElementById(n);e&&e.parentNode&&e.parentNode.removeChild(e)}},d=setTimeout((function(){c.revealPage()}),1e4),p=c.revealPage;c.revealPage=function(){clearTimeout(d),p()};try{a._ps_conf&&a._ps_conf.pauseRenderForManualActivation&&(a.pagesense=a.pagesense||[],a.pagesense.push=function(e){e&&"activate"==e[0]&&c&&c.revealPage()}),a._ps_conf?a._ps_conf.version=e:a._ps_conf={version:e},c.addScript({src:${JSON.stringify(pageSenseSrc)}})}catch(e){c.revealPage()}}}();`
+  : null;
 
 const jetBrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
@@ -107,6 +115,14 @@ export default function RootLayout({
         jetBrainsMono.variable,
       )}
     >
+      {pageSenseSnippet && (
+        <head>
+          <script
+            id="pagesenseCode"
+            dangerouslySetInnerHTML={{ __html: pageSenseSnippet }}
+          />
+        </head>
+      )}
       <body className="flex min-h-full flex-col bg-background text-foreground transition-colors duration-300">
         <ThemeProvider
           attribute="class"
@@ -117,19 +133,6 @@ export default function RootLayout({
           <Header />
           <main className="flex-1">{children}</main>
         </ThemeProvider>
-        {pageSenseSrc && (
-          <>
-            {/* Same config the official snippet sets before loading the script. */}
-            <Script id="zoho-pagesense" strategy="afterInteractive">
-              {`window._ps_conf = window._ps_conf || {}; window._ps_conf.version = "1.0";`}
-            </Script>
-            <Script
-              id="zoho-pagesense-src"
-              src={pageSenseSrc}
-              strategy="afterInteractive"
-            />
-          </>
-        )}
       </body>
     </html>
   );
