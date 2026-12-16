@@ -5,7 +5,11 @@ import type { Where } from "payload";
 import { findCached, findGlobalCached } from "@/lib/cms/cache";
 import { Footer } from "@/components/layouts/home";
 import { ClosingBand } from "@/components/layouts/shared/page-blocks";
-import { BlogListing } from "@/components/layouts/blog/blog-listing";
+import {
+  BlogListing,
+  BlogListingSkeleton,
+  FeaturedPost,
+} from "@/components/layouts/blog/blog-listing";
 import { renderAsteriskText } from "@/lib/helper/render-asterisk-text.helper";
 import { toBlogPost } from "@/lib/helper/to-blog-post.helper";
 
@@ -31,42 +35,9 @@ export function generateMetadata(): Promise<Metadata> {
   });
 }
 
-/**
- * Post list for the current ?page / ?category. Query params are only known at
- * request time, so this streams inside <Suspense>; the queries themselves are
- * cached per argument set.
- */
-async function BlogPosts({
-  searchParams,
-  selectedPosts,
-}: {
-  searchParams: BlogSearchParams;
-  selectedPosts: unknown[];
-}) {
-  const query = await searchParams;
-  const requestedPage = Array.isArray(query.page) ? query.page[0] : query.page;
-  const requestedCategory = Array.isArray(query.category)
-    ? query.category[0]
-    : query.category;
-  const parsedPage = Number.parseInt(requestedPage ?? "1", 10);
-  const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-
-  const categoryResult = await findCached({
-    collection: "categories",
-    depth: 0,
-    limit: 100,
-    sort: "title",
-  });
-  const categories = categoryResult.docs.map(({ id, title, slug }) => ({
-    id,
-    title,
-    slug,
-  }));
-  const activeCategory = categories.find(
-    (category) => category.slug === requestedCategory,
-  );
-
-  const selectedPostIDs = selectedPosts
+/** IDs of the posts editors picked in the Blog page global, in their order. */
+function getSelectedPostIDs(selectedPosts: unknown[]): (string | number)[] {
+  return selectedPosts
     .map((post) => {
       if (typeof post === "string" || typeof post === "number") return post;
       if (typeof post === "object" && post !== null && "id" in post) {
@@ -76,8 +47,21 @@ async function BlogPosts({
       return null;
     })
     .filter((id): id is string | number => id !== null);
-  const featuredPostID = selectedPostIDs[0];
-  let featuredResult = await findCached({
+}
+
+async function getCategories() {
+  const result = await findCached({
+    collection: "categories",
+    depth: 0,
+    limit: 100,
+    sort: "title",
+  });
+  return result.docs.map(({ id, title, slug }) => ({ id, title, slug }));
+}
+
+/** The first picked post, or the newest post if none was picked (or it's gone). */
+async function getFeaturedPost(featuredPostID: string | number | undefined) {
+  let result = await findCached({
     collection: "posts",
     depth: 1,
     limit: 1,
@@ -87,24 +71,73 @@ async function BlogPosts({
         ? { id: { equals: featuredPostID } }
         : undefined,
   });
-  if (featuredResult.docs.length === 0 && featuredPostID !== undefined) {
-    featuredResult = await findCached({
+  if (result.docs.length === 0 && featuredPostID !== undefined) {
+    result = await findCached({
       collection: "posts",
       depth: 1,
       limit: 1,
       sort: "-publishedAt",
     });
   }
-  const featuredPost = toBlogPost(featuredResult.docs[0]);
-  const featuredDocumentID = featuredResult.docs[0]?.id;
+  return { id: result.docs[0]?.id, post: toBlogPost(result.docs[0]) };
+}
+
+type FeaturedPostResult = Awaited<ReturnType<typeof getFeaturedPost>>;
+
+/**
+ * The featured post doesn't depend on the query string, so it renders outside
+ * <Suspense> and is part of the prerendered shell: it shows immediately and
+ * doesn't re-render when the topic filter or page changes.
+ */
+async function FeaturedSection({
+  featured,
+}: {
+  featured: Promise<FeaturedPostResult>;
+}) {
+  const { post } = await featured;
+  return post ? <FeaturedPost post={post} /> : null;
+}
+
+/**
+ * Post list for the current ?page / ?category. Query params are only known at
+ * request time, so this streams inside <Suspense>; the queries themselves are
+ * cached per argument set. Categories and the featured post load in parallel
+ * with reading the query string; only the list query has to wait for them.
+ */
+async function BlogPosts({
+  searchParams,
+  selectedPostIDs,
+  categories: categoriesPromise,
+  featured: featuredPromise,
+}: {
+  searchParams: BlogSearchParams;
+  selectedPostIDs: (string | number)[];
+  categories: ReturnType<typeof getCategories>;
+  featured: Promise<FeaturedPostResult>;
+}) {
+  const [query, categories, featured] = await Promise.all([
+    searchParams,
+    categoriesPromise,
+    featuredPromise,
+  ]);
+  const requestedPage = Array.isArray(query.page) ? query.page[0] : query.page;
+  const requestedCategory = Array.isArray(query.category)
+    ? query.category[0]
+    : query.category;
+  const parsedPage = Number.parseInt(requestedPage ?? "1", 10);
+  const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+
+  const activeCategory = categories.find(
+    (category) => category.slug === requestedCategory,
+  );
 
   const conditions: Where[] = [];
   if (selectedPostIDs.length > 0) {
     conditions.push({ id: { in: selectedPostIDs } });
   }
   // The featured post always shows above the filters, so never repeat it in the list.
-  if (featuredDocumentID !== undefined) {
-    conditions.push({ id: { not_equals: featuredDocumentID } });
+  if (featured.id !== undefined) {
+    conditions.push({ id: { not_equals: featured.id } });
   }
   if (activeCategory) {
     conditions.push({ categories: { in: [activeCategory.id] } });
@@ -122,7 +155,6 @@ async function BlogPosts({
   return (
     <BlogListing
       posts={posts}
-      featuredPost={featuredPost}
       categories={categories}
       activeCategory={activeCategory?.slug ?? ""}
       currentPage={result.page ?? page}
@@ -144,6 +176,10 @@ export default async function Blog({ searchParams }: BlogPageProps) {
   const description =
     typeof blogPage.description === "string" ? blogPage.description : "";
   const cta = blogPage.cta;
+  const selectedPostIDs = getSelectedPostIDs(blogPage.posts ?? []);
+  // Started here, not awaited: both run while the rest of the page renders.
+  const featured = getFeaturedPost(selectedPostIDs[0]);
+  const categories = getCategories();
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -163,17 +199,14 @@ export default async function Blog({ searchParams }: BlogPageProps) {
         )}
       </section>
 
-      <Suspense
-        fallback={
-          <div
-            aria-busy="true"
-            className="mx-auto min-h-[60vh] max-w-7xl px-5 lg:px-10"
-          />
-        }
-      >
+      <FeaturedSection featured={featured} />
+
+      <Suspense fallback={<BlogListingSkeleton />}>
         <BlogPosts
           searchParams={searchParams}
-          selectedPosts={blogPage.posts ?? []}
+          selectedPostIDs={selectedPostIDs}
+          categories={categories}
+          featured={featured}
         />
       </Suspense>
 

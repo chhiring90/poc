@@ -3,6 +3,12 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import type { BlogPostCardData } from "@/lib/helper/to-blog-post.helper";
 import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  BlogNavLink,
+  BlogNavProvider,
+  BlogPendingRegion,
+} from "@/components/layouts/blog/blog-navigation";
 
 type BlogCategory = {
   title: string;
@@ -11,7 +17,6 @@ type BlogCategory = {
 
 type BlogListingProps = {
   posts: BlogPostCardData[];
-  featuredPost: BlogPostCardData | null;
   categories: BlogCategory[];
   activeCategory: string;
   currentPage: number;
@@ -24,16 +29,13 @@ const cardClass =
 
 export function BlogListing({
   posts,
-  featuredPost,
   categories,
   activeCategory,
   currentPage,
   totalPages,
 }: BlogListingProps) {
   return (
-    <>
-      {featuredPost && <FeaturedPost post={featuredPost} />}
-
+    <BlogNavProvider>
       <section
         id="posts"
         className="mx-auto max-w-7xl scroll-mt-28 px-5 pb-28 lg:px-10"
@@ -52,18 +54,16 @@ export function BlogListing({
                 const active = activeCategory === category.slug;
                 return (
                   <li key={category.slug || "all"}>
-                    <Link
+                    <BlogNavLink
                       href={getBlogPageHref(1, category.slug)}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "inline-flex h-9 items-center border-2 px-4 font-mono text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                        active
-                          ? "border-border bg-primary text-primary-foreground shadow-[var(--shadow-control)]"
-                          : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
+                      group="topic"
+                      active={active}
+                      className="inline-flex h-9 items-center border-2 border-border px-4 font-mono text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      activeClassName="bg-primary text-primary-foreground shadow-[var(--shadow-control)]"
+                      inactiveClassName="bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
                     >
                       {category.title}
-                    </Link>
+                    </BlogNavLink>
                   </li>
                 );
               })}
@@ -71,6 +71,7 @@ export function BlogListing({
           </nav>
         )}
 
+        <BlogPendingRegion>
         {posts.length > 0 ? (
           <ul className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
             {posts.map((post) => (
@@ -103,8 +104,9 @@ export function BlogListing({
             category={activeCategory}
           />
         )}
+        </BlogPendingRegion>
       </section>
-    </>
+    </BlogNavProvider>
   );
 }
 
@@ -155,7 +157,7 @@ function CoverImage({
   );
 }
 
-function FeaturedPost({ post }: { post: BlogPostCardData }) {
+export function FeaturedPost({ post }: { post: BlogPostCardData }) {
   return (
     <section
       aria-label="Featured post"
@@ -294,15 +296,18 @@ function Pagination({
       aria-label="Blog post pages"
       className="mt-16 flex flex-wrap items-center justify-between gap-4 border-t-2 border-border pt-8"
     >
-      <Link
+      <BlogNavLink
         href={getBlogPageHref(Math.max(1, currentPage - 1), category)}
+        group="page"
+        active={false}
+        showsActive={false}
         aria-disabled={currentPage === 1}
         tabIndex={currentPage === 1 ? -1 : undefined}
         className={cn(stepClass, currentPage === 1 && disabledClass)}
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
         Previous
-      </Link>
+      </BlogNavLink>
 
       <ol className="flex items-center gap-2">
         {pages.map((page, index) => {
@@ -315,33 +320,98 @@ function Pagination({
                   …
                 </span>
               )}
-              <Link
+              <BlogNavLink
                 href={getBlogPageHref(page, category)}
-                aria-current={current ? "page" : undefined}
+                group="page"
+                active={current}
                 aria-label={`Page ${page}`}
-                className={cn(
-                  "inline-flex size-10 items-center justify-center border-2 border-border font-mono text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                  current
-                    ? "bg-primary text-primary-foreground shadow-[var(--shadow-control)]"
-                    : "bg-background hover:bg-muted",
-                )}
+                className="inline-flex size-10 items-center justify-center border-2 border-border font-mono text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                activeClassName="bg-primary text-primary-foreground shadow-[var(--shadow-control)]"
+                inactiveClassName="bg-background hover:bg-muted"
               >
                 {page}
-              </Link>
+              </BlogNavLink>
             </li>
           );
         })}
       </ol>
 
-      <Link
+      <BlogNavLink
         href={getBlogPageHref(Math.min(totalPages, currentPage + 1), category)}
+        group="page"
+        active={false}
+        showsActive={false}
         aria-disabled={currentPage === totalPages}
         tabIndex={currentPage === totalPages ? -1 : undefined}
         className={cn(stepClass, currentPage === totalPages && disabledClass)}
       >
         Next
         <ArrowRight aria-hidden="true" className="size-4" />
-      </Link>
+      </BlogNavLink>
     </nav>
+  );
+}
+
+/**
+ * Shown while the post list streams in on first load: the topic bar and a
+ * grid of card outlines, sized like the real cards so nothing jumps.
+ */
+export function BlogListingSkeleton() {
+  return (
+    <section
+      aria-busy="true"
+      aria-label="Loading blog posts"
+      className="mx-auto max-w-7xl px-5 pb-28 lg:px-10"
+    >
+      <div className="mb-10 flex flex-wrap items-center gap-x-6 gap-y-4 border-y-2 border-border py-5">
+        <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
+          Topics
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {[3, 6, 5, 7, 4].map((width, index) => (
+            <Skeleton
+              key={index}
+              className="h-9 border-2 border-border/40"
+              style={{ width: `${width + 2}rem` }}
+            />
+          ))}
+        </div>
+      </div>
+      <ul className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }, (_, index) => (
+          <li key={index}>
+            <PostCardSkeleton />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function PostCardSkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-full flex-col border-2 border-border bg-card shadow-[var(--shadow-card)]"
+    >
+      <Skeleton className="aspect-[16/10] border-b-2 border-border" />
+      <div className="flex flex-1 flex-col p-6">
+        <Skeleton className="h-3 w-32" />
+        <Skeleton className="mt-4 h-6 w-11/12" />
+        <Skeleton className="mt-2 h-6 w-2/3" />
+        <Skeleton className="mt-4 h-3.5 w-full" />
+        <Skeleton className="mt-2 h-3.5 w-full" />
+        <Skeleton className="mt-2 h-3.5 w-1/2" />
+        <div className="mt-auto pt-6">
+          <div className="flex items-center justify-between border-t-2 border-border pt-4">
+            <div className="flex items-center gap-2.5">
+              <Skeleton className="size-8 border-2 border-border/40" />
+              <Skeleton className="h-3.5 w-24" />
+            </div>
+            <Skeleton className="h-3 w-20" />
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
