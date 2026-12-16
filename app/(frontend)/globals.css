@@ -331,3 +331,167 @@
     line-height: var(--type-leading-heading);
   }
 }
+/*
+ * Zoho cookie consent bar (#zcb-banner). PageSense injects it at runtime from
+ * static.zohocdn.com/zcookiebar, together with its own <style> appended to <head>
+ * after ours, so every rule here is anchored on the #zcb-banner id to win on
+ * specificity rather than source order. Don't set `display` with !important:
+ * the script hides the bar with an inline style when it's dismissed.
+ * Markup: #zcb-banner > #zcb-info.zcb-message-bar > span.zcb-msg + span.zcb-btn
+ * > a.zcb-button-secondary#zc-decline, a.zcb-button-primary#zc-manage.
+ */
+@keyframes zcb-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#zcb-banner.zcb-bar {
+  position: fixed;
+  inset-block-end: var(--space-6);
+  inset-inline-start: var(--layout-gutter);
+  inset-inline-end: auto;
+  width: min(26rem, calc(100vw - 2 * var(--layout-gutter)));
+  padding: var(--space-6);
+  background: var(--card);
+  color: var(--card-foreground);
+  border: var(--border-width-default) solid var(--border);
+  border-radius: 0;
+  box-shadow: var(--shadow-card);
+  font-family: var(--typeface-body);
+  font-size: var(--type-size-sm);
+  line-height: var(--type-leading-body);
+  text-align: start;
+  animation: zcb-enter 320ms var(--default-transition-timing-function, ease-out) both;
+}
+
+#zcb-banner .zcb-message-bar {
+  width: 100%;
+  max-inline-size: none;
+  margin: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+}
+
+#zcb-banner .zcb-msg {
+  display: block;
+  margin: 0;
+  text-align: start;
+  color: var(--muted-foreground);
+}
+
+#zcb-banner .zcb-msg::before {
+  content: "// Cookies";
+  display: block;
+  margin-block-end: var(--space-2);
+  font-family: var(--typeface-mono);
+  font-size: var(--type-size-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+#zcb-banner .zcb-links {
+  color: var(--primary);
+  font-weight: var(--type-weight-medium);
+  text-decoration: underline !important;
+  text-underline-offset: 3px;
+}
+
+#zcb-banner .zcb-links:hover {
+  text-decoration-thickness: 2px !important;
+}
+
+#zcb-banner .zcb-btn,
+#zcb-banner span:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+#zcb-banner .zcb-button {
+  height: 2.25rem;
+  margin: 0;
+  padding-inline: var(--space-4);
+  border: var(--border-width-default) solid var(--foreground);
+  border-radius: 0;
+  box-shadow: var(--shadow-control);
+  font-family: var(--typeface-mono);
+  font-size: var(--type-size-xs);
+  font-weight: var(--type-weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 160ms var(--default-transition-timing-function),
+    color 160ms var(--default-transition-timing-function),
+    box-shadow 160ms var(--default-transition-timing-function),
+    transform 160ms var(--default-transition-timing-function);
+}
+
+#zcb-banner .zcb-button-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+#zcb-banner .zcb-button-primary:hover {
+  border-color: var(--foreground);
+  background: color-mix(in oklab, var(--primary) 90%, transparent);
+}
+
+#zcb-banner .zcb-button-secondary {
+  border-color: var(--border);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+#zcb-banner .zcb-button-secondary:hover {
+  border-color: var(--border);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+#zcb-banner .zcb-button:active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+  transition-duration: 0ms;
+}
+
+#zcb-banner .zcb-button:focus-visible,
+#zcb-banner .zcb-links:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  #zcb-banner.zcb-bar {
+    inset-inline: var(--space-4);
+    inset-block-end: var(--space-4);
+    width: auto;
+    padding: var(--space-4);
+  }
+
+  #zcb-banner .zcb-btn,
+  #zcb-banner span:last-child {
+    justify-content: stretch;
+  }
+
+  #zcb-banner .zcb-button {
+    flex: 1 1 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #zcb-banner.zcb-bar {
+    animation: none;
+  }
+}
